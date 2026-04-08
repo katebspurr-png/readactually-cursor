@@ -4761,3 +4761,303 @@ _**Agent (composer-2)**_
 <summary>Tool use: **read_file_v2**</summary>
 
 </details></tool-use>
+
+_**Agent (composer-2)**_
+
+
+Reddit exposes saved posts only through the official API with **OAuth** (scope `history`). There’s no stable public URL that lists another user’s saves without their token. The plan will assume OAuth-based import unless we scope a simpler MVP.
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="unknown" data-tool-name="ask_question">
+<details>
+<summary>Tool use: **ask_question**</summary>
+
+
+Parameters:
+
+```json
+{
+  "questions": [
+    {
+      "id": "import_mode",
+      "options": [
+        {
+          "id": "one_time",
+          "label": "One-time bulk import (connect Reddit, pull all saved links once, can reconnect later)"
+        },
+        {
+          "id": "sync",
+          "label": "Ongoing sync (periodically pull new saves while connected)"
+        }
+      ],
+      "prompt": "How do you want the Reddit import to behave?"
+    }
+  ],
+  "title": "Reddit import scope"
+}
+```
+Additional data:
+
+```json
+{
+  "currentSelections": {
+    "import_mode": [
+      "sync"
+    ]
+  },
+  "freeformTexts": {
+    "import_mode": ""
+  },
+  "status": "submitted"
+}
+```
+Result:
+
+```json
+{
+  "answers": [
+    {
+      "freeformText": "",
+      "questionId": "import_mode",
+      "selectedOptionIds": [
+        "sync"
+      ]
+    }
+  ]
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+<tool-use data-tool-type="unknown" data-tool-name="ask_question"><details>
+<summary>Tool use: **ask_question**</summary>
+
+</details></tool-use>
+
+_**Agent (composer-2)**_
+
+<think><details><summary>Thought Process</summary>
+**Implementing sync**
+
+I'm storing OAuth tokens server-side and implementing cursor-based syncing to avoid re-importing data. 
+
+**Storing sync metadata**
+
+I'm adding `last_synced_at` and `reddit_fullname` fields to track sync state and deduplicate items. I'm implementing deduplication by storing `reddit_fullname` on items and paginating saved posts until encountering an existing fullname. </details></think>
+
+_**Agent (composer-2)**_
+
+
+
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="unknown" data-tool-name="create_plan">
+<details>
+<summary>Tool use: **create_plan**</summary>
+
+
+Parameters:
+
+```json
+{
+  "name": "Reddit saved import sync",
+  "overview": "Add Reddit OAuth (scope &#96;history&#96;), persist refresh tokens per user, store Reddit post IDs on imported items for deduplication, and implement paginated import plus periodic or manual sync. Reuse and optionally refactor item-creation logic so imports can call the same tagging/embedding pipeline as manual adds, with rate limiting to protect OpenAI and Reddit.",
+  "plan": "# Reddit saved links: import and ongoing sync\n\n## Constraints (Reddit + ReadActually)\n\n- Reddit only exposes **saved posts** via **OAuth 2.0** with the **&#96;history&#96;** scope; listing uses &#96;GET https://oauth.reddit.com/user/{username}/saved&#96; (paginate with &#96;after&#96;).\n- Link posts expose an external URL in &#96;data.url&#96;; text/self posts use &#96;permalink&#96; (build &#96;https://reddit.com/...&#96;) as the ReadActually &#96;url&#96; when there is no outbound link.\n- Today, [&#96;src/app/api/items/route.ts&#96;](src/app/api/items/route.ts) runs **OpenAI tagging + embedding per item**. A large backlog will be **slow and costly**; the plan keeps one code path first, adds **concurrency limits** (e.g. 2–3 parallel) and **optional cap per sync** (e.g. max 50 new items per run) so sync stays predictable. A later phase could add “import without AI, backfill later” if you need thousands at once.\n\n## Architecture\n\n&#96;&#96;&#96;mermaid\nsequenceDiagram\n  participant User\n  participant App as NextApp\n  participant Reddit as RedditOAuth\n  participant DB as Supabase\n\n  User-\u003e\u003eApp: Connect Reddit\n  App-\u003e\u003eReddit: Authorize history\n  Reddit-\u003e\u003eApp: Callback code\n  App-\u003e\u003eReddit: Exchange code for tokens\n  App-\u003e\u003eDB: Store refresh_token server-side\n  User-\u003e\u003eApp: Sync now or cron\n  App-\u003e\u003eReddit: Refresh access token\n  App-\u003e\u003eReddit: GET /user/me/saved paginated\n  App-\u003e\u003eDB: Insert items deduped by reddit_fullname\n&#96;&#96;&#96;\n\n## 1. Reddit app + env\n\n- Create a Reddit app: [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps) — type **web app**, redirect URI e.g. &#96;http://localhost:3000/api/integrations/reddit/callback&#96; and production URL later.\n- New env vars (server-only): &#96;REDDIT_CLIENT_ID&#96;, &#96;REDDIT_CLIENT_SECRET&#96;, &#96;REDDIT_REDIRECT_URI&#96; (must match the app exactly). Document in [&#96;.env.local.example&#96;](.env.local.example) (no secrets committed).\n\n## 2. Database (Supabase migration SQL)\n\nAdd a small integration table (keeps tokens out of &#96;profiles&#96;):\n\n- **&#96;reddit_connections&#96;**: &#96;user_id&#96; (PK, FK → &#96;profiles&#96;), &#96;reddit_username&#96;, &#96;refresh_token&#96; (or encrypt at rest if you add a KMS later — MVP: store in DB with strict RLS), &#96;access_token&#96;, &#96;access_expires_at&#96;, &#96;updated_at&#96;.\n- **&#96;items&#96;**: nullable **&#96;reddit_fullname&#96;** &#96;TEXT&#96; (e.g. &#96;t3_abc&#96;) with **&#96;UNIQUE (user_id, reddit_fullname)&#96;** where &#96;reddit_fullname IS NOT NULL&#96; for dedupe across syncs.\n\nRLS: &#96;reddit_connections&#96; — same pattern as other tables (&#96;auth.uid() = user_id&#96;); only server routes using the user session should read/write tokens (client never sees tokens).\n\nAdd indexes as needed for sync queries (&#96;user_id&#96; + &#96;reddit_fullname&#96;).\n\n## 3. API routes (App Router)\n\n| Route | Purpose |\n|-------|---------|\n| &#96;GET /api/integrations/reddit&#96; | Returns connection status (connected username, last sync time if you add &#96;last_sync_at&#96;). |\n| &#96;GET /api/integrations/reddit/authorize&#96; | Redirect to Reddit authorize URL with &#96;state&#96; (CSRF: signed or random stored in httpOnly cookie / short-lived DB row). |\n| &#96;GET /api/integrations/reddit/callback&#96; | Exchange &#96;code&#96; for tokens; upsert &#96;reddit_connections&#96;; redirect to Settings with success/error query. |\n| &#96;POST /api/integrations/reddit/sync&#96; | **Manual sync** (and callable by cron): refresh token, paginate &#96;/saved&#96;, map posts to &#96;{ url, title?, reddit_fullname }&#96;, skip if &#96;reddit_fullname&#96; exists, else create item. |\n| &#96;POST /api/cron/reddit-sync&#96; (optional) | **Vercel Cron** or similar: verify &#96;Authorization: Bearer CRON_SECRET&#96;, enqueue/sync per connected user (respect global rate limits). |\n\n**Token refresh**: &#96;POST https://www.reddit.com/api/v1/access_token&#96; with &#96;grant_type=refresh_token&#96; using Basic auth (client id:secret). Cache &#96;access_token&#96; until &#96;expires_in&#96;.\n\n**Mapping Reddit JSON → item**: For each child in &#96;data.children&#96;, if &#96;kind === 't3'&#96; (link): use &#96;data.url&#96; (skip / filter &#96;reddit.com&#96; gallery edge cases if needed), title &#96;data.title&#96;, &#96;fullname&#96; from &#96;data.name&#96;. Skip stickied-only or ads if present. Self posts: use &#96;https://www.reddit.com${data.permalink}&#96; as &#96;url&#96; when &#96;data.url&#96; is a self reference.\n\n## 4. Shared item creation\n\n- Extract “create one item from URL (+ optional metadata)” from [&#96;src/app/api/items/route.ts&#96;](src/app/api/items/route.ts) into something like [&#96;src/lib/items/createItem.ts&#96;](src/lib/items/createItem.ts) that both &#96;POST /api/items&#96; and the Reddit sync call. Pass **&#96;reddit_fullname&#96;** into the insert alongside existing fields.\n- Keep **&#96;extractContent&#96; / OpenAI / embedding** behavior identical to current single-add flow unless you later add a &#96;skipAi&#96; flag.\n\n## 5. UI\n\n- **Settings** ([&#96;src/app/(protected)/settings/page.tsx&#96;](src/app/(protected)/settings/page.tsx)): section “Reddit” — Connect / Disconnect, “Sync now”, last sync time, short status (imported N this run / errors). Link “Connect” hits &#96;GET /api/integrations/reddit/authorize&#96;.\n- Handle callback query params (&#96;?reddit=connected&#96; / &#96;error=...&#96;) for user feedback.\n\n## 6. Sync semantics (ongoing)\n\n- On each sync: paginate &#96;saved&#96; **newest first**; stop when you encounter a &#96;reddit_fullname&#96; already stored for this user **or** hit **max items per run** (config constant). That avoids reprocessing the entire history every time while still pulling new saves.\n- First sync after connect may still walk many pages until overlap — cap pages or items per run and show “partial sync, run again” if needed.\n\n## 7. Verification\n\n- Local: connect with test account, run sync, confirm rows in &#96;reddit_connections&#96; and &#96;items&#96; with &#96;reddit_fullname&#96;.\n- Run **&#96;npm run build&#96;**; exercise OAuth redirect on localhost (exact redirect URI in Reddit app).\n\n## Out of scope (follow-ups)\n\n- Full **backfill without OpenAI** for massive libraries.\n- **Subreddit filters** or import comments-only.\n- **Encryption** for refresh tokens at application level (use Supabase Vault or env-based crypto if you tighten security).\n",
+  "todos": [
+    {
+      "content": "Add reddit_connections table, items.reddit_fullname + unique partial index, RLS policies",
+      "id": "sql-migration",
+      "status": "pending"
+    },
+    {
+      "content": "Implement authorize, callback, token refresh helper, GET status route",
+      "id": "reddit-oauth-routes",
+      "status": "pending"
+    },
+    {
+      "content": "Refactor item creation into shared module; support reddit_fullname on insert",
+      "id": "shared-create-item",
+      "status": "pending"
+    },
+    {
+      "content": "POST /api/integrations/reddit/sync with pagination, dedupe, caps, rate limits",
+      "id": "sync-route",
+      "status": "pending"
+    },
+    {
+      "content": "Reddit section: connect, disconnect, sync now, status + callback messages",
+      "id": "settings-ui",
+      "status": "pending"
+    },
+    {
+      "content": "Optional Vercel cron route + CRON_SECRET for periodic sync",
+      "id": "cron-optional",
+      "status": "pending"
+    }
+  ]
+}
+```
+Additional data:
+
+```json
+{
+  "hasOpenedEditor": true,
+  "planUri": "file:///Users/katespurr/.cursor/plans/reddit_saved_import_sync_1ce2a8ef.plan.md",
+  "reviewData": {
+    "isShowingInput": false,
+    "selectedOption": "none",
+    "status": "Requested"
+  }
+}
+```
+Result:
+
+```json
+{
+  "rejected": {}
+}
+```
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+<tool-use data-tool-type="unknown" data-tool-name="create_plan"><details>
+<summary>Tool use: **create_plan**</summary>
+
+</details></tool-use>
+
+---
+
+_**User**_
+
+how can I change my git repo before committing? 
+
+---
+
+_**Agent (composer-2)**_
+
+
+Here are the usual things people mean by “change my git repo before committing,” and what to run.
+
+### 1. Point the repo at a different remote (GitHub URL, etc.)
+```bash
+git remote -v                    # see current
+git remote set-url origin NEW_URL
+```
+
+### 2. Change who Git says made commits (`user.name` / `user.email`)
+**This repo only:**
+```bash
+git config user.name "Your Name"
+git config user.email "you@example.com"
+```
+
+**All repos on your machine:**
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+### 3. You haven’t committed yet — undo staging or start over
+```bash
+git restore --staged .             # unstage everything
+git restore .                      # discard working tree changes (careful)
+```
+
+### 4. You already committed locally but want to fix it before pushing
+```bash
+git commit --amend                 # change last message or add forgotten files
+```
+
+### 5. First time: you’re not a git repo yet
+```bash
+git init
+git remote add origin YOUR_URL
+```
+
+If you meant something else (e.g. move the folder, split history, or fix the *first* commit’s author), say which and we can narrow it down. I’m in **Ask mode**, so I can’t run these for you; switch to **Agent mode** if you want commands executed in your project.
+
+---
+
+_**User**_
+
+https://github.com/katebspurr-png/readactually-cursor.git 
+
+---
+
+_**Agent (composer-2)**_
+
+
+That URL is an **empty** GitHub repo: [katebspurr-png/readactually-cursor](https://github.com/katebspurr-png/readactually-cursor.git). You use it as the **remote** for your local project, then push.
+
+### If you already have a local repo with commits
+
+```bash
+cd /path/to/readactually
+git remote -v
+```
+
+- **No `origin` yet:**
+  ```bash
+  git remote add origin https://github.com/katebspurr-png/readactually-cursor.git
+  ```
+- **`origin` points somewhere else:**
+  ```bash
+  git remote set-url origin https://github.com/katebspurr-png/readactually-cursor.git
+  ```
+
+Then push (first time, set upstream):
+
+```bash
+git branch -M main    # optional: ensure branch is named main
+git push -u origin main
+```
+
+### If GitHub shows “empty” and you use SSH instead of HTTPS
+
+```bash
+git remote add origin git@github.com:katebspurr-png/readactually-cursor.git
+git push -u origin main
+```
+
+### Before pushing
+
+- Confirm `.gitignore` excludes `.env.local` and secrets.
+- Use **GitHub’s recommended auth** (HTTPS + credential helper, or SSH keys), not a password.
+
+I’m in **Ask mode**, so I can’t run these in your folder. If you want that done for you, switch to **Agent mode** and say to wire `origin` to that URL and push.
+
+---
+
+_**User**_
+
+I want to change the repo of this project to git@github.com:katebspurr-png/readactually-cursor.git
+
+
+---
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
+<details><summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details>
+</tool-use>
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2"><details>
+<summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details></tool-use>
