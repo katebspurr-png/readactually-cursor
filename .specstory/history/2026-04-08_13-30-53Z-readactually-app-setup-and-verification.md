@@ -5051,13 +5051,177 @@ I want to change the repo of this project to git@github.com:katebspurr-png/reada
 
 _**Agent (composer-2)**_
 
-<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
-<details><summary>Tool use: **run_terminal_command_v2**</summary>
 
+
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
+<details><summary>Tool use: **run_terminal_command_v2** • Run command: cd /Users/katespurr/readactually && git remote -v && git status -sb</summary>
+
+```bash
+cd /Users/katespurr/readactually && git remote -v && git status -sb
+```
+
+```
+origin	git@github.com:katebspurr-png/readactually-cursor.git (fetch)
+origin	git@github.com:katebspurr-png/readactually-cursor.git (push)
+## main
+ M .specstory/history/2026-04-08_13-30-53Z-readactually-app-setup-and-verification.md
+ M .specstory/statistics.json
+
+```
 </details>
 </tool-use>
 
 <tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2"><details>
 <summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details></tool-use>
+
+_**Agent (composer-2)**_
+
+
+`origin` is **already** set to that SSH URL:
+
+```
+origin  git@github.com:katebspurr-png/readactually-cursor.git (fetch)
+origin  git@github.com:katebspurr-png/readactually-cursor.git (push)
+```
+
+Nothing else is required for the remote. To publish commits:
+
+```bash
+cd /Users/katespurr/readactually
+git push -u origin main
+```
+
+(Only if you haven’t pushed this branch to GitHub yet.)
+
+You’re on `main` with local changes under `.specstory/`; commit or stash those before pushing if you want a clean push.
+
+---
+
+_**User**_
+
+it says I don't have permission to publish.  how d I fix that? 
+
+---
+
+_**Agent (composer-2)**_
+
+<think><details><summary>Thought Process</summary>
+**Checking SSH setup**
+
+I'm investigating the SSH key configuration for the GitHub repo katebspurr-png/readactually-cursor. </details></think>
+
+_**Agent (composer-2)**_
+
+
+Diagnosing GitHub SSH authentication:
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
+<details><summary>Tool use: **run_terminal_command_v2** • Run command: ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@github.com 2>&1 || true</summary>
+
+```bash
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@github.com 2>&1 || true
+```
+
+```
+git@github.com: Permission denied (publickey).
+
+```
+</details>
+</tool-use>
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2"><details>
+<summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details></tool-use>
+
+_**Agent (composer-2)**_
+
+
+
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
+<details><summary>Tool use: **run_terminal_command_v2** • Run command: ls -la ~/.ssh 2>/dev/null | head -20</summary>
+
+```bash
+ls -la ~/.ssh 2>/dev/null | head -20
+```
+
+```
+total 24
+drwx------   6 katespurr  staff   192 Mar 31 20:00 .
+drwxr-xr-x+ 69 katespurr  staff  2208 Apr  8 10:51 ..
+drwx------   3 katespurr  staff    96 Mar 27 12:20 agent
+-rw-r--r--   1 katespurr  staff    63 Feb 21 20:48 config
+-rw-------   1 katespurr  staff  1873 Mar 31 20:00 known_hosts
+-rw-------   1 katespurr  staff  1129 Mar 31 19:59 known_hosts.old
+
+```
+</details>
+</tool-use>
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2"><details>
+<summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details></tool-use>
+
+_**Agent (composer-2)**_
+
+
+
+
+
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2">
+<details><summary>Tool use: **run_terminal_command_v2** • Run command: ls -la ~/.ssh/</summary>
+
+```bash
+ls -la ~/.ssh/
+```
+
+```
+total 24
+drwx------   6 katespurr  staff   192 Mar 31 20:00 .
+drwxr-xr-x+ 69 katespurr  staff  2208 Apr  8 10:51 ..
+drwx------   3 katespurr  staff    96 Mar 27 12:20 agent
+-rw-r--r--   1 katespurr  staff    63 Feb 21 20:48 config
+-rw-------   1 katespurr  staff  1873 Mar 31 20:00 known_hosts
+-rw-------   1 katespurr  staff  1129 Mar 31 19:59 known_hosts.old
+
+```
+</details>
+</tool-use>
+
+<tool-use data-tool-type="shell" data-tool-name="run_terminal_command_v2"><details>
+<summary>Tool use: **run_terminal_command_v2**</summary>
+
+</details></tool-use>
+
+_**Agent (composer-2)**_
+
+<tool-use data-tool-type="read" data-tool-name="read_file_v2">
+<details><summary>Tool use: **read_file_v2** • Read file: /Users/katespurr/.ssh/config</summary>
+
+</details>
+</tool-use>
+
+<tool-use data-tool-type="read" data-tool-name="read_file_v2"><details>
+<summary>Tool use: **read_file_v2**</summary>
 
 </details></tool-use>
